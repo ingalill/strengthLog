@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0e1013">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="TrainLog">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+<title>TrainLog</title>
+</head>
+<body>
+<header><h1>TrainLog</h1></header>
+
+<main>
+  <!-- LOG -->
+  <section id="tab-log">
+    <div class="card">
+      <label>Date <input type="date" id="logDate" required></label>
+      <div class="seg" role="tablist">
+        <button type="button" data-mode="strength" class="on">Strength</button>
+        <button type="button" data-mode="cardio">Cardio</button>
+      </div>
+
+      <form id="strengthForm" autocomplete="off">
+        <label>Exercise
+          <input id="sEx" list="exList" required placeholder="e.g. Bench press" autocapitalize="sentences">
+          <datalist id="exList"></datalist>
+        </label>
+        <div id="sLast" class="hint"></div>
+        <div class="row3">
+          <label>Kg <input id="sKg" type="text" inputmode="decimal" required placeholder="80"></label>
+          <label>Sets <input id="sSets" type="number" inputmode="numeric" min="1" required placeholder="3"></label>
+          <label>Reps <input id="sReps" type="number" inputmode="numeric" min="1" placeholder="8"></label>
+        </div>
+        <button class="primary" type="submit">Save set</button>
+      </form>
+
+      <form id="cardioForm" autocomplete="off" hidden>
+        <label>Type
+          <select id="cType">
+            <option>Run</option><option>Bike</option><option>Stair master</option>
+            <option>Rowing</option><option>Walk</option><option>Elliptical</option>
+            <option>Swim</option><option>Other</option>
+          </select>
+        </label>
+        <div class="row2">
+          <label>Minutes <input id="cMin" type="text" inputmode="decimal" required placeholder="30"></label>
+          <label>Km (optional) <input id="cKm" type="text" inputmode="decimal" placeholder="5"></label>
+        </div>
+        <button class="primary" type="submit">Save cardio</button>
+      </form>
+    </div>
+
+    <h2>This day</h2>
+    <div id="dayList" class="list"></div>
+  </section>
+
+  <!-- PROGRESS -->
+  <section id="tab-progress" hidden>
+    <div class="card">
+      <label>Exercise <select id="pEx"></select></label>
+      <div class="seg" id="metricSeg">
+        <button data-metric="top" class="on">Top kg</button>
+        <button data-metric="e1rm">Est. 1RM</button>
+        <button data-metric="vol">Volume</button>
+      </div>
+      <div class="seg small" id="rangeSeg">
+        <button data-range="90">3 mo</button>
+        <button data-range="180">6 mo</button>
+        <button data-range="365">1 yr</button>
+        <button data-range="0" class="on">All</button>
+      </div>
+      <div id="chart" class="chart"></div>
+      <div id="readout" class="hint">Tap a point to see the value.</div>
+      <div id="stats" class="stats"></div>
+      <p class="muted tiny">Est. 1RM uses the Epley formula and needs reps. Volume = kg × sets × reps.</p>
+    </div>
+
+    <h2>Cardio</h2>
+    <div class="card">
+      <div class="muted tiny">Minutes per week, last 12 weeks</div>
+      <div id="cardioChart" class="chart"></div>
+      <div id="cardioStats"></div>
+    </div>
+  </section>
+
+  <!-- HISTORY -->
+  <section id="tab-history" hidden>
+    <div id="histList"></div>
+    <button id="moreBtn" class="ghost" hidden>Show more</button>
+  </section>
+
+  <!-- DATA -->
+  <section id="tab-data" hidden>
+    <div class="card">
+      <h3>Your data</h3>
+      <p id="counts" class="muted"></p>
+      <p id="persist" class="muted tiny"></p>
+      <p id="lastBackup" class="muted tiny"></p>
+    </div>
+    <div class="card">
+      <h3>Backup / move to a new phone</h3>
+      <button class="primary" id="expJson">Export backup (.json)</button>
+      <button class="ghost" id="expStrCsv">Export strength (.csv for Excel)</button>
+      <button class="ghost" id="expCarCsv">Export cardio (.csv)</button>
+      <p class="muted tiny">On the new phone: open the app, go to Data, and tap Import. Importing never deletes anything and skips entries you already have.</p>
+      <label class="filebtn">Import backup or CSV
+        <input type="file" id="importFile" accept=".json,.csv,.txt,text/csv,application/json">
+      </label>
+      <p class="muted tiny">CSV needs columns date, exercise, kg, sets (reps optional). In Excel use File → Save as → CSV. Dates like 2026-12-30 or 30.12.2026 both work.</p>
+    </div>
+    <div class="card">
+      <button class="ghost" id="installBtn" hidden>Install app</button>
+      <p class="muted tiny">iPhone: Share → Add to Home Screen. Android: menu → Install app.</p>
+      <button class="danger" id="wipeBtn">Delete all data</button>
+    </div>
+  </section>
+</main>
+
+<nav>
+  <button data-tab="log" class="on"><span>＋</span>Log</button>
+  <button data-tab="progress"><span>📈</span>Progress</button>
+  <button data-tab="history"><span>☰</span>History</button>
+  <button data-tab="data"><span>⇅</span>Data</button>
+</nav>
+
+<dialog id="dlg"><form id="dlgForm" method="dialog"></form></dialog>
+<div id="toast" role="status"></div>
+
+<script src="app.js"></script>
+</body>
+</html>
