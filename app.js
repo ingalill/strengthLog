@@ -14,12 +14,23 @@ const shortDate = (t, y) => new Date(t).toLocaleDateString('en-GB', y ? { day: '
 const fmtNum = n => Number.isInteger(n) ? String(n) : String(Math.round(n * 10) / 10);
 
 /* ---------- storage (IndexedDB) ---------- */
+const SEED_TEMPLATES = [
+  { name: 'Dag 1 – Knebøy', exercises: ['Knebøy med stang oppvarming', 'Knebøy med stang', 'Markløft', 'Benkpress med manualer', 'Stående skulderpress', 'Sittende roing', 'Planke'] },
+  { name: 'Dag 2 – Booty builder', exercises: ['Booty builder', 'Arnold press', 'Enarmsroing', 'Leg press bulgarsk', 'Nedtrekk', 'Planke', 'Russian twist'] },
+];
 let db;
 const openDB = () => new Promise((res, rej) => {
-  const r = indexedDB.open('trainlog', 1);
-  r.onupgradeneeded = () => {
-    r.result.createObjectStore('strength', { keyPath: 'id', autoIncrement: true });
-    r.result.createObjectStore('cardio', { keyPath: 'id', autoIncrement: true });
+  const r = indexedDB.open('trainlog', 2);
+  r.onupgradeneeded = e => {
+    const d = r.result;
+    if (e.oldVersion < 1) {
+      d.createObjectStore('strength', { keyPath: 'id', autoIncrement: true });
+      d.createObjectStore('cardio', { keyPath: 'id', autoIncrement: true });
+    }
+    if (e.oldVersion < 2) {
+      const t = d.createObjectStore('templates', { keyPath: 'id', autoIncrement: true });
+      SEED_TEMPLATES.forEach(x => t.add(x));
+    }
   };
   r.onsuccess = () => res(r.result);
   r.onerror = () => rej(r.error);
@@ -41,12 +52,13 @@ const dbBulk = (s, arr) => new Promise((res, rej) => {
   t.oncomplete = () => res(); t.onerror = () => rej(t.error);
 });
 
-const S = { strength: [], cardio: [] };
-const ui = { tab: 'log', mode: 'strength', metric: 'top', range: 0, hist: 40, pEx: '', sel: null };
+const S = { strength: [], cardio: [], templates: [] };
+const ui = { tpl: '', tplVals: {}, tab: 'log', mode: 'strength', metric: 'top', range: 0, hist: 40, pEx: '', sel: null };
 
 async function reload() {
   S.strength = await dbAll('strength');
   S.cardio = await dbAll('cardio');
+  S.templates = await dbAll('templates');
 }
 
 /* ---------- helpers ---------- */
@@ -83,7 +95,7 @@ function lsSet(k, v) { try { localStorage.setItem(k, v); } catch { /* ignore */ 
 /* ---------- LOG tab ---------- */
 function renderLog() {
   $$('[data-mode]').forEach(b => b.classList.toggle('on', b.dataset.mode === ui.mode));
-  $('#strengthForm').hidden = ui.mode !== 'strength';
+  $('#strengthWrap').hidden = ui.mode !== 'strength';
   $('#cardioForm').hidden = ui.mode !== 'cardio';
   $('#exList').innerHTML = exNames().map(n => `<option value="${esc(n)}">`).join('');
   const sel = $('#sExSel'), cur = sel.value;
@@ -93,6 +105,7 @@ function renderLog() {
     '<option value="__new__">＋ New exercise…</option>';
   sel.value = [...sel.options].some(o => o.value === cur) ? cur : '';
 
+  renderTemplates();
   const d = $('#logDate').value || today();
   const rows = [
     ...S.strength.filter(e => e.date === d).map(e => ({ k: 'strength', e })),
@@ -156,6 +169,106 @@ $('#cardioForm').addEventListener('submit', async e => {
 $$('[data-mode]').forEach(b => b.addEventListener('click', () => { ui.mode = b.dataset.mode; renderLog(); }));
 $('#logDate').addEventListener('change', renderLog);
 $('#dayList').addEventListener('click', clickEntry);
+
+
+/* ---------- workout templates ---------- */
+const tplById = id => S.templates.find(t => t.id === Number(id));
+function renderTemplates() {
+  const sel = $('#tplSel');
+  const sorted = [...S.templates].sort((a, b) => a.name.localeCompare(b.name, 'nb'));
+  sel.innerHTML = '<option value="">Choose a workout…</option>' + sorted.map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join('');
+  if (!tplById(ui.tpl)) ui.tpl = '';
+  sel.value = ui.tpl;
+  const t = tplById(ui.tpl), box = $('#tplRows');
+  if (!t) { box.innerHTML = ''; return; }
+  const d = $('#logDate').value || today();
+  box.innerHTML = t.exercises.map(name => {
+    const ex = canonName(name), last = lastFor(ex);
+    const v = ui.tplVals[ex.toLowerCase()] || { kg: last ? fmtNum(last.kg) : '', sets: last ? last.sets : '', reps: last && last.reps ? last.reps : '' };
+    const done = S.strength.some(e => e.date === d && e.exercise.toLowerCase() === ex.toLowerCase());
+    return `<div class="trow${done ? ' done' : ''}" data-ex="${esc(ex)}">
+      <div class="tname"><b>${done ? '✓ ' : ''}${esc(ex)}</b><small>${last ? 'Last: ' + fmtStrength(last) : 'No history yet'}</small></div>
+      <div class="tin">
+        <input data-f="kg" inputmode="decimal" placeholder="kg" value="${esc(v.kg)}">
+        <input data-f="sets" type="number" inputmode="numeric" min="1" placeholder="sets" value="${esc(v.sets)}">
+        <input data-f="reps" type="number" inputmode="numeric" min="1" placeholder="reps" value="${esc(v.reps)}">
+        <button type="button" class="tok" aria-label="Log ${esc(ex)}">✓</button>
+      </div></div>`;
+  }).join('');
+}
+$('#tplSel').addEventListener('change', e => { ui.tpl = e.target.value; ui.tplVals = {}; renderTemplates(); });
+$('#tplRows').addEventListener('input', e => {
+  const row = e.target.closest('.trow'); if (!row || !e.target.dataset.f) return;
+  const k = row.dataset.ex.toLowerCase();
+  const v = ui.tplVals[k] ||= {};
+  row.querySelectorAll('input').forEach(i => v[i.dataset.f] = i.value);
+});
+$('#tplRows').addEventListener('click', async e => {
+  const btn = e.target.closest('.tok'); if (!btn) return;
+  const row = btn.closest('.trow'), f = n => row.querySelector(`[data-f="${n}"]`).value;
+  const sets = parseInt(f('sets'), 10);
+  if (!sets) return toast('Enter sets');
+  const kg = num(f('kg')) ?? 0;   // empty kg = bodyweight (0)
+  await dbAdd('strength', { date: $('#logDate').value, exercise: canonName(row.dataset.ex), kg, sets, reps: parseInt(f('reps'), 10) || null });
+  delete ui.tplVals[row.dataset.ex.toLowerCase()];
+  await reload(); askPersist(); renderAll(); toast('Saved ✓');
+});
+$('#tplManage').addEventListener('click', openTplList);
+
+function dlgShow() { const d = $('#dlg'); if (!d.open) d.showModal(); }
+function openTplList() {
+  const f = $('#dlgForm'); f.onsubmit = e => e.preventDefault();
+  const list = [...S.templates].sort((a, b) => a.name.localeCompare(b.name, 'nb'));
+  f.innerHTML = `<h3>Workout templates</h3>` + (list.length ? list.map(t =>
+    `<div class="hrow" data-t="${t.id}"><div><b>${esc(t.name)}</b><small>${t.exercises.length} exercises</small></div><button type="button" class="ghost" style="width:auto;margin:0;padding:8px 14px">Edit</button></div>`).join('')
+    : '<p class="muted">No templates yet.</p>') + `
+    <button type="button" class="primary" id="tNew">＋ New template</button>
+    <button type="button" class="ghost" id="tFromDay">Save this day's exercises as template</button>
+    <button type="button" class="ghost" id="tClose">Close</button>`;
+  f.querySelectorAll('[data-t]').forEach(r => r.querySelector('button').onclick = () => openTplEdit(Number(r.dataset.t)));
+  $('#tNew').onclick = () => openTplEdit(null, '');
+  $('#tFromDay').onclick = () => {
+    const d = $('#logDate').value || today(), seen = new Set(), names = [];
+    S.strength.filter(e => e.date === d).sort((a, b) => a.id - b.id).forEach(e => { const k = e.exercise.toLowerCase(); if (!seen.has(k)) { seen.add(k); names.push(e.exercise); } });
+    if (!names.length) return toast('Nothing logged on the selected date');
+    openTplEdit(null, names.join('\n'));
+  };
+  $('#tClose').onclick = () => $('#dlg').close();
+  dlgShow();
+}
+function openTplEdit(id, lines) {
+  const t = id ? tplById(id) : null, f = $('#dlgForm');
+  const text = lines != null ? lines : (t ? t.exercises.join('\n') : '');
+  f.innerHTML = `<h3>${t ? 'Edit template' : 'New template'}</h3>
+    <label>Name <input name="name" required value="${esc(t ? t.name : '')}" placeholder="e.g. Upper body"></label>
+    <label>Exercises (one per line, in order)
+      <textarea name="ex" rows="8">${esc(text)}</textarea></label>
+    <label>Add from your exercises
+      <select id="tAdd"><option value="">Choose…</option>${[...exNames()].sort((a, b) => a.localeCompare(b, 'nb')).map(n => `<option>${esc(n)}</option>`).join('')}</select></label>
+    <button class="primary" type="submit">Save template</button>
+    ${t ? '<button class="danger" type="button" id="tDel">Delete template</button>' : ''}
+    <button class="ghost" type="button" id="tBack">Back</button>`;
+  $('#tAdd').onchange = e => {
+    const ta = f.querySelector('textarea'); if (!e.target.value) return;
+    ta.value = (ta.value.trim() ? ta.value.replace(/\s+$/, '') + '\n' : '') + e.target.value; e.target.value = '';
+  };
+  $('#tBack').onclick = openTplList;
+  if (t) $('#tDel').onclick = async () => {
+    if (!confirm('Delete this template? Your logged workouts are not affected.')) return;
+    await dbDel('templates', t.id); await reload(); renderAll(); openTplList();
+  };
+  f.onsubmit = async e => {
+    e.preventDefault();
+    const fd = Object.fromEntries(new FormData(f));
+    const seen = new Set(), exercises = [];
+    String(fd.ex).split(/\r?\n/).map(canonName).filter(Boolean).forEach(n => { if (!seen.has(n.toLowerCase())) { seen.add(n.toLowerCase()); exercises.push(n); } });
+    if (!exercises.length) return toast('Add at least one exercise');
+    const rec = { ...(t || {}), name: String(fd.name).trim(), exercises };
+    if (t) await dbPut('templates', rec); else await dbAdd('templates', rec);
+    await reload(); renderAll(); toast('Template saved ✓'); openTplList();
+  };
+  dlgShow();
+}
 
 /* ---------- edit dialog ---------- */
 function clickEntry(ev) {
@@ -352,7 +465,7 @@ const toCSV = (head, rows) => '\uFEFF' + [head, ...rows].map(r => r.map(csvCell)
 
 $('#expJson').onclick = async () => {
   const strip = ({ id, ...r }) => r;
-  const data = { app: 'trainlog', version: 1, exported: new Date().toISOString(), strength: S.strength.map(strip), cardio: S.cardio.map(strip) };
+  const data = { app: 'trainlog', version: 1, exported: new Date().toISOString(), strength: S.strength.map(strip), cardio: S.cardio.map(strip), templates: S.templates.map(strip) };
   if (await saveFile(`trainlog-backup-${stamp()}.json`, JSON.stringify(data), 'application/json')) { lsSet('lastBackup', new Date().toISOString()); renderData(); }
 };
 $('#expStrCsv').onclick = () => saveFile(`trainlog-strength-${stamp()}.csv`,
@@ -419,7 +532,7 @@ async function importText(text) {
   if (t.startsWith('{')) {
     const j = JSON.parse(t);
     const clean = r => { const { id, ...x } = r; return x; };
-    rec = { strength: (j.strength || []).map(clean), cardio: (j.cardio || []).map(clean) };
+    rec = { strength: (j.strength || []).map(clean), cardio: (j.cardio || []).map(clean), templates: (j.templates || []).map(clean) };
   } else rec = csvToRecords(text);
   const kS = e => [e.date, e.exercise.toLowerCase(), e.kg, e.sets, e.reps || ''].join('|');
   const kC = e => [e.date, e.type.toLowerCase(), e.minutes, e.km || ''].join('|');
@@ -427,15 +540,17 @@ async function importText(text) {
   const names = exNames(); const canon = n => names.find(x => x.toLowerCase() === n.toLowerCase()) || n;
   const newS = rec.strength.filter(e => e.date && e.exercise && Number.isFinite(e.kg) && !haveS.has(kS(e))).map(e => ({ ...e, exercise: canon(e.exercise) }));
   const newC = rec.cardio.filter(e => e.date && e.type && Number.isFinite(e.minutes) && !haveC.has(kC(e)));
-  await dbBulk('strength', newS); await dbBulk('cardio', newC);
+  const haveT = new Set(S.templates.map(t => t.name.toLowerCase()));
+  const newT = (rec.templates || []).filter(t => t && t.name && Array.isArray(t.exercises) && !haveT.has(t.name.toLowerCase()));
+  await dbBulk('strength', newS); await dbBulk('cardio', newC); await dbBulk('templates', newT);
   await reload();
-  return { s: newS.length, c: newC.length };
+  return { s: newS.length, c: newC.length, t: newT.length };
 }
 $('#importFile').addEventListener('change', async e => {
   const file = e.target.files[0]; if (!file) return;
   try {
     const r = await importText(await file.text());
-    renderAll(); toast(r.s + r.c ? `Imported ${r.s} sets, ${r.c} cardio` : 'Nothing new to import');
+    renderAll(); toast(r.s + r.c + r.t ? `Imported ${r.s} sets, ${r.c} cardio${r.t ? ', ' + r.t + ' templates' : ''}` : 'Nothing new to import');
   } catch (err) { console.error(err); alert('Could not read that file. Use a TrainLog backup (.json) or a CSV with date, exercise, kg, sets.'); }
   e.target.value = '';
 });

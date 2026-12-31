@@ -27,6 +27,15 @@
         <button type="button" data-mode="cardio">Cardio</button>
       </div>
 
+      <div id="strengthWrap">
+      <div id="tplBox">
+        <label>Workout template
+          <select id="tplSel"></select>
+        </label>
+        <div id="tplRows"></div>
+        <button type="button" class="ghost" id="tplManage">Manage templates</button>
+        <h3 class="sub">Or add a single exercise</h3>
+      </div>
       <form id="strengthForm" autocomplete="off">
         <label>Exercise
           <select id="sExSel" required></select>
@@ -43,6 +52,7 @@
         </div>
         <button class="primary" type="submit">Save set</button>
       </form>
+      </div>
 
       <form id="cardioForm" autocomplete="off" hidden>
         <label>Type
