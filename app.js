@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION = 8;
+const APP_VERSION = 9;
 /* TrainLog – offline training log. Data lives in IndexedDB on the device. */
 
 const $ = (s, e = document) => e.querySelector(s);
@@ -42,6 +42,11 @@ const dbAll = s => tx(s, 'readonly', o => o.getAll());
 const dbAdd = (s, v) => tx(s, 'readwrite', o => o.add(v));
 const dbPut = (s, v) => tx(s, 'readwrite', o => o.put(v));
 const dbDel = (s, id) => tx(s, 'readwrite', o => o.delete(id));
+const dbBulkPut = (s, arr) => new Promise((res, rej) => {
+  const t = db.transaction(s, 'readwrite'); const o = t.objectStore(s);
+  arr.forEach(v => o.put(v));
+  t.oncomplete = () => res(); t.onerror = () => rej(t.error);
+});
 const dbClear = s => tx(s, 'readwrite', o => o.clear());
 const dbBulk = (s, arr) => new Promise((res, rej) => {
   const t = db.transaction(s, 'readwrite'); const o = t.objectStore(s);
@@ -293,6 +298,53 @@ function openTplEdit(id, names) {
   };
   dlgShow();
 }
+
+
+/* ---------- merge / rename exercises ---------- */
+function openMerge() {
+  const f = $('#dlgForm'); f.onsubmit = e => e.preventDefault();
+  const counts = new Map();
+  S.strength.forEach(e => { const k = e.exercise.toLowerCase(); const c = counts.get(k) || { name: e.exercise, n: 0 }; c.n++; counts.set(k, c); });
+  const list = [...counts.values()].sort((a, b) => a.name.localeCompare(b.name, 'nb'));
+  const picked = new Set();
+  f.innerHTML = `<h3>Merge exercises</h3>
+    <p class="muted tiny">Tick the exercises that should become one, type the name to keep, and press Merge. All their history moves to that name. Templates are updated too.</p>
+    <input id="mFilter" placeholder="Search exercises…" autocomplete="off">
+    <div id="mList">${list.map(c => `<label class="mrow" data-k="${esc(c.name.toLowerCase())}"><input type="checkbox" value="${esc(c.name)}"><span>${esc(c.name)}</span><small>${c.n}</small></label>`).join('')}</div>
+    <label>Merge into this name <input id="mTarget" list="exList" placeholder="e.g. Knebøy" autocomplete="off"></label>
+    <div id="mInfo" class="hint"></div>
+    <button class="primary" type="button" id="mGo">Merge</button>
+    <button class="ghost" type="button" id="mClose">Close</button>`;
+  const info = () => { $('#mInfo').textContent = picked.size ? `${picked.size} selected, ${[...picked].reduce((a, k) => a + counts.get(k).n, 0)} entries` : ''; };
+  $('#mFilter').oninput = e => {
+    const q = e.target.value.trim().toLowerCase();
+    $$('#mList .mrow').forEach(r => r.hidden = q && !r.dataset.k.includes(q));
+  };
+  $('#mList').onchange = e => {
+    const c = e.target; if (c.type !== 'checkbox') return;
+    const k = c.value.toLowerCase(); c.checked ? picked.add(k) : picked.delete(k); info();
+  };
+  $('#mClose').onclick = () => $('#dlg').close();
+  $('#mGo').onclick = async () => {
+    const target = canonName($('#mTarget').value);
+    if (!picked.size) return toast('Tick at least one exercise');
+    if (!target) return toast('Type the name to merge into');
+    const hits = S.strength.filter(e => picked.has(e.exercise.toLowerCase()) && e.exercise !== target);
+    if (!hits.length) return toast('Nothing to change');
+    if (!confirm(`Rename ${hits.length} entries (${picked.size} exercise names) to "${target}"?\n\nThis cannot be undone. Export a backup first if you are unsure.`)) return;
+    await dbBulkPut('strength', hits.map(e => ({ ...e, exercise: target })));
+    const tpls = [];
+    S.templates.forEach(t => {
+      const seen = new Set(), ex = [];
+      t.exercises.forEach(n => { const m = picked.has(n.toLowerCase()) ? target : n; if (!seen.has(m.toLowerCase())) { seen.add(m.toLowerCase()); ex.push(m); } });
+      if (JSON.stringify(ex) !== JSON.stringify(t.exercises)) tpls.push({ ...t, exercises: ex });
+    });
+    if (tpls.length) await dbBulkPut('templates', tpls);
+    await reload(); renderAll(); toast(`Merged into ${target} ✓`); openMerge();
+  };
+  dlgShow();
+}
+$('#mergeBtn').addEventListener('click', openMerge);
 
 /* ---------- edit dialog ---------- */
 function clickEntry(ev) {
