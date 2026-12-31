@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION = 5;
+const APP_VERSION = 6;
 /* TrainLog – offline training log. Data lives in IndexedDB on the device. */
 
 const $ = (s, e = document) => e.querySelector(s);
@@ -241,11 +241,10 @@ function openTplEdit(id, names) {
     <div class="sub" style="margin-top:4px">Exercises in this template</div>
     <div id="tItems"></div>
     <label>Add exercise
-      <select id="tAdd"><option value="">Choose from your exercises…</option>${[...exNames()].sort((a, b) => a.localeCompare(b, 'nb')).map(n => `<option>${esc(n)}</option>`).join('')}<option value="__new__">＋ New exercise…</option></select></label>
-    <div id="tNewWrap" hidden>
-      <input id="tNewName" placeholder="New exercise name" autocapitalize="sentences">
-      <button type="button" class="ghost" id="tNewBtn">Add to template</button>
-    </div>
+      <select id="tAdd"><option value="">Choose from your exercises…</option>${[...exNames()].sort((a, b) => a.localeCompare(b, 'nb')).map(n => `<option>${esc(n)}</option>`).join('')}</select></label>
+    <label>Or type a new exercise
+      <input id="tNewName" placeholder="e.g. Incline bench press" autocapitalize="sentences"></label>
+    <button type="button" class="ghost" id="tNewBtn">＋ Add typed exercise</button>
     <button class="primary" type="submit">Save template</button>
     ${t ? '<button class="danger" type="button" id="tDel">Delete template</button>' : ''}
     <button class="ghost" type="button" id="tBack">Back</button>`;
@@ -272,11 +271,10 @@ function openTplEdit(id, names) {
   };
   $('#tAdd').onchange = e => {
     const v = e.target.value;
-    if (v === '__new__') { $('#tNewWrap').hidden = false; $('#tNewName').focus(); return; }
     if (v) add(v);
     e.target.value = '';
   };
-  const addNew = () => { const v = $('#tNewName').value; if (v.trim()) add(v); $('#tNewName').value = ''; $('#tNewWrap').hidden = true; $('#tAdd').value = ''; };
+  const addNew = () => { const v = $('#tNewName').value; if (v.trim()) add(v); $('#tNewName').value = ''; $('#tNewName').focus(); };
   $('#tNewBtn').onclick = addNew;
   $('#tNewName').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); addNew(); } };
   $('#tBack').onclick = openTplList;
