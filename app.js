@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION = 6;
+const APP_VERSION = 7;
 /* TrainLog – offline training log. Data lives in IndexedDB on the device. */
 
 const $ = (s, e = document) => e.querySelector(s);
@@ -411,17 +411,29 @@ function dayAgg(name) {
 }
 const weekStart = ts => { const d = new Date(ts); d.setDate(d.getDate() - (d.getDay() + 6) % 7); d.setHours(0, 0, 0, 0); return d; };
 
+function ptsFor(name) {
+  let agg = name ? dayAgg(name) : [];
+  if (ui.range) { const cut = fmtDate(new Date(Date.now() - ui.range * 864e5)); agg = agg.filter(a => a.date >= cut); }
+  return agg.map(a => ({ t: tsOf(a.date), v: Math.round(a[ui.metric] * 10) / 10, date: a.date }));
+}
 function renderProgress() {
-  const names = [...exNames()].sort((a, b) => a.localeCompare(b));
+  // A-Z; exercises without usable data (none in this period, or only 0 kg) go to the bottom
+  const all = [...exNames()].sort((a, b) => a.localeCompare(b, 'nb'));
+  const withData = all.filter(n => ptsFor(n).some(p => p.v > 0));
+  const noData = all.filter(n => !withData.includes(n));
   const sel = $('#pEx');
-  if (!ui.pEx || !names.some(n => n.toLowerCase() === ui.pEx.toLowerCase())) ui.pEx = exNames()[0] || '';
-  sel.innerHTML = names.length ? names.map(n => `<option ${n.toLowerCase() === ui.pEx.toLowerCase() ? 'selected' : ''}>${esc(n)}</option>`).join('') : '<option>No exercises yet</option>';
+  if (!ui.pEx || !all.some(n => n.toLowerCase() === ui.pEx.toLowerCase())) {
+    const recent = exNames().find(n => withData.includes(n));
+    ui.pEx = recent || withData[0] || all[0] || '';
+  }
+  const opt = n => `<option ${n.toLowerCase() === ui.pEx.toLowerCase() ? 'selected' : ''}>${esc(n)}</option>`;
+  sel.innerHTML = all.length
+    ? withData.map(opt).join('') + (noData.length ? `<optgroup label="No data${ui.range ? ' in this period' : ''}">${noData.map(opt).join('')}</optgroup>` : '')
+    : '<option>No exercises yet</option>';
   $$('#metricSeg button').forEach(b => b.classList.toggle('on', b.dataset.metric === ui.metric));
   $$('#rangeSeg button').forEach(b => b.classList.toggle('on', Number(b.dataset.range) === ui.range));
 
-  let agg = ui.pEx ? dayAgg(ui.pEx) : [];
-  if (ui.range) { const cut = fmtDate(new Date(Date.now() - ui.range * 864e5)); agg = agg.filter(a => a.date >= cut); }
-  const pts = agg.map(a => ({ t: tsOf(a.date), v: Math.round(a[ui.metric] * 10) / 10, date: a.date }));
+  const pts = ptsFor(ui.pEx);
   window.__pts = pts;
   if (ui.sel !== null && ui.sel >= pts.length) ui.sel = null;
   lineChart($('#chart'), pts);
