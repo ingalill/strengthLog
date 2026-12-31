@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION = 9;
+const APP_VERSION = 10;
 /* TrainLog – offline training log. Data lives in IndexedDB on the device. */
 
 const $ = (s, e = document) => e.querySelector(s);
@@ -307,31 +307,38 @@ function openMerge() {
   S.strength.forEach(e => { const k = e.exercise.toLowerCase(); const c = counts.get(k) || { name: e.exercise, n: 0 }; c.n++; counts.set(k, c); });
   const list = [...counts.values()].sort((a, b) => a.name.localeCompare(b.name, 'nb'));
   const picked = new Set();
-  f.innerHTML = `<h3>Merge exercises</h3>
-    <p class="muted tiny">Tick the exercises that should become one, type the name to keep, and press Merge. All their history moves to that name. Templates are updated too.</p>
+  f.innerHTML = `<h3>Rename or merge exercises</h3>
+    <p class="muted tiny"><b>Rename:</b> tick one exercise and type the new name. <b>Merge:</b> tick several and type the one name to keep. All history moves to that name, and templates are updated too.</p>
     <input id="mFilter" placeholder="Search exercises…" autocomplete="off">
     <div id="mList">${list.map(c => `<label class="mrow" data-k="${esc(c.name.toLowerCase())}"><input type="checkbox" value="${esc(c.name)}"><span>${esc(c.name)}</span><small>${c.n}</small></label>`).join('')}</div>
-    <label>Merge into this name <input id="mTarget" list="exList" placeholder="e.g. Knebøy" autocomplete="off"></label>
+    <label>New name <input id="mTarget" list="exList" placeholder="e.g. Knebøy" autocomplete="off"></label>
     <div id="mInfo" class="hint"></div>
-    <button class="primary" type="button" id="mGo">Merge</button>
+    <button class="primary" type="button" id="mGo">Rename</button>
     <button class="ghost" type="button" id="mClose">Close</button>`;
-  const info = () => { $('#mInfo').textContent = picked.size ? `${picked.size} selected, ${[...picked].reduce((a, k) => a + counts.get(k).n, 0)} entries` : ''; };
+  const info = () => {
+    $('#mInfo').textContent = picked.size ? `${picked.size} selected, ${[...picked].reduce((a, k) => a + counts.get(k).n, 0)} entries` : '';
+    $('#mGo').textContent = picked.size > 1 ? 'Merge' : 'Rename';
+  };
   $('#mFilter').oninput = e => {
     const q = e.target.value.trim().toLowerCase();
     $$('#mList .mrow').forEach(r => r.hidden = q && !r.dataset.k.includes(q));
   };
   $('#mList').onchange = e => {
     const c = e.target; if (c.type !== 'checkbox') return;
-    const k = c.value.toLowerCase(); c.checked ? picked.add(k) : picked.delete(k); info();
+    const k = c.value.toLowerCase(); c.checked ? picked.add(k) : picked.delete(k);
+    if (picked.size === 1 && !$('#mTarget').value.trim()) $('#mTarget').value = counts.get([...picked][0]).name;   // start from the current name
+    info();
   };
   $('#mClose').onclick = () => $('#dlg').close();
   $('#mGo').onclick = async () => {
-    const target = canonName($('#mTarget').value);
+    const typed = $('#mTarget').value.trim().replace(/\s+/g, ' ');
+    // reuse an existing exercise's spelling, but not one that is itself being renamed (allows case-only renames)
+    const target = exNames().find(x => x.toLowerCase() === typed.toLowerCase() && !picked.has(x.toLowerCase())) || typed;
     if (!picked.size) return toast('Tick at least one exercise');
     if (!target) return toast('Type the name to merge into');
     const hits = S.strength.filter(e => picked.has(e.exercise.toLowerCase()) && e.exercise !== target);
     if (!hits.length) return toast('Nothing to change');
-    if (!confirm(`Rename ${hits.length} entries (${picked.size} exercise names) to "${target}"?\n\nThis cannot be undone. Export a backup first if you are unsure.`)) return;
+    if (!confirm(`Change ${hits.length} entries (${picked.size} exercise name${picked.size > 1 ? 's' : ''}) to "${target}"?\n\nThis cannot be undone. Export a backup first if you are unsure.`)) return;
     await dbBulkPut('strength', hits.map(e => ({ ...e, exercise: target })));
     const tpls = [];
     S.templates.forEach(t => {
@@ -340,7 +347,7 @@ function openMerge() {
       if (JSON.stringify(ex) !== JSON.stringify(t.exercises)) tpls.push({ ...t, exercises: ex });
     });
     if (tpls.length) await dbBulkPut('templates', tpls);
-    await reload(); renderAll(); toast(`Merged into ${target} ✓`); openMerge();
+    await reload(); renderAll(); toast(`Saved as ${target} ✓`); openMerge();
   };
   dlgShow();
 }
