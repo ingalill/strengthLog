@@ -14,10 +14,6 @@ const shortDate = (t, y) => new Date(t).toLocaleDateString('en-GB', y ? { day: '
 const fmtNum = n => Number.isInteger(n) ? String(n) : String(Math.round(n * 10) / 10);
 
 /* ---------- storage (IndexedDB) ---------- */
-const SEED_TEMPLATES = [
-  { name: 'Dag 1 – Knebøy', exercises: ['Knebøy med stang oppvarming', 'Knebøy med stang', 'Markløft', 'Benkpress med manualer', 'Stående skulderpress', 'Sittende roing', 'Planke'] },
-  { name: 'Dag 2 – Booty builder', exercises: ['Booty builder', 'Arnold press', 'Enarmsroing', 'Leg press bulgarsk', 'Nedtrekk', 'Planke', 'Russian twist'] },
-];
 let db;
 const openDB = () => new Promise((res, rej) => {
   const r = indexedDB.open('trainlog', 2);
@@ -28,11 +24,11 @@ const openDB = () => new Promise((res, rej) => {
       d.createObjectStore('cardio', { keyPath: 'id', autoIncrement: true });
     }
     if (e.oldVersion < 2) {
-      const t = d.createObjectStore('templates', { keyPath: 'id', autoIncrement: true });
-      SEED_TEMPLATES.forEach(x => t.add(x));
+      d.createObjectStore('templates', { keyPath: 'id', autoIncrement: true });
     }
   };
-  r.onsuccess = () => res(r.result);
+  r.onsuccess = () => { r.result.onversionchange = () => r.result.close(); res(r.result); };
+  r.onblocked = () => alert('Another TrainLog window is open. Close it (and any other TrainLog tab), then reopen the app.');
   r.onerror = () => rej(r.error);
 });
 const tx = (store, mode, fn) => new Promise((res, rej) => {
@@ -180,7 +176,7 @@ function renderTemplates() {
   if (!tplById(ui.tpl)) ui.tpl = '';
   sel.value = ui.tpl;
   const t = tplById(ui.tpl), box = $('#tplRows');
-  if (!t) { box.innerHTML = ''; return; }
+  if (!t) { box.innerHTML = S.templates.length ? '' : '<p class="muted tiny">No templates yet. Tap “Manage templates” to create your own, for example one per training day.</p>'; return; }
   const d = $('#logDate').value || today();
   box.innerHTML = t.exercises.map(name => {
     const ex = canonName(name), last = lastFor(ex);
