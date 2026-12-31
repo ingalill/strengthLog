@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION = 7;
+const APP_VERSION = 8;
 /* TrainLog – offline training log. Data lives in IndexedDB on the device. */
 
 const $ = (s, e = document) => e.querySelector(s);
@@ -626,10 +626,29 @@ $$('nav button').forEach(b => b.addEventListener('click', () => {
   window.scrollTo(0, 0); renderAll();
 }));
 
+/* ---------- auto update ---------- */
+function busy() {
+  return $('#dlg').open || $$('#strengthForm input, #cardioForm input, #tplRows input').some(i => i.value && i.type !== 'date');
+}
+function setupAutoUpdate() {
+  const hadController = !!navigator.serviceWorker.controller;   // false on the very first install
+  let pending = false;
+  const reloadNow = () => { toast('Updating…'); setTimeout(() => location.reload(), 300); };
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController) return;
+    if (busy()) pending = true; else reloadNow();            // never wipe something you are typing
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && pending) location.reload();        // apply when you leave the app
+    else if (!document.hidden) navigator.serviceWorker.getRegistration().then(r => r && r.update()).catch(() => {});
+  });
+  navigator.serviceWorker.register('sw.js').then(r => r.update()).catch(console.error);
+}
+
 (async function init() {
   $('#logDate').value = today();
   try { db = await openDB(); await reload(); }
   catch (e) { alert('Could not open local storage. Private browsing mode can cause this.'); console.error(e); }
   renderAll(); askPersist();
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(console.error);
+  if ('serviceWorker' in navigator) setupAutoUpdate();
 })();
