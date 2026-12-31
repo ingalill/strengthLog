@@ -1,5 +1,5 @@
 // Bump CACHE when you change app files so phones pick up the update.
-const CACHE = 'trainlog-v1';
+const CACHE = 'trainlog-v2';
 const ASSETS = ['./', './index.html', './style.css', './app.js', './manifest.webmanifest',
   './icon-192.png', './icon-512.png', './icon-maskable-512.png'];
 

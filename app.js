@@ -86,6 +86,12 @@ function renderLog() {
   $('#strengthForm').hidden = ui.mode !== 'strength';
   $('#cardioForm').hidden = ui.mode !== 'cardio';
   $('#exList').innerHTML = exNames().map(n => `<option value="${esc(n)}">`).join('');
+  const sel = $('#sExSel'), cur = sel.value;
+  const sorted = [...exNames()].sort((a, b) => a.localeCompare(b, 'nb'));
+  sel.innerHTML = '<option value="">Choose exercise…</option>' +
+    sorted.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join('') +
+    '<option value="__new__">＋ New exercise…</option>';
+  sel.value = [...sel.options].some(o => o.value === cur) ? cur : '';
 
   const d = $('#logDate').value || today();
   const rows = [
@@ -99,8 +105,7 @@ function renderLog() {
     : '<p class="muted">Nothing logged for this day yet.</p>';
 }
 
-function prefillFromLast() {
-  const name = $('#sEx').value.trim();
+function prefillFromLast(name) {
   const last = name ? lastFor(name) : null;
   $('#sLast').textContent = last ? `Last time (${shortDate(tsOf(last.date), true)}): ${fmtStrength(last)}` : '';
   if (last) {
@@ -110,14 +115,22 @@ function prefillFromLast() {
   }
 }
 
+$('#sExSel').addEventListener('change', () => {
+  const v = $('#sExSel').value, isNew = v === '__new__';
+  $('#newExWrap').hidden = !isNew;
+  $('#sLast').textContent = '';
+  if (isNew) $('#sEx').focus(); else prefillFromLast(v);
+});
 $('#sEx').addEventListener('input', () => {
   const n = $('#sEx').value.trim().toLowerCase();
-  if (exNames().some(x => x.toLowerCase() === n)) prefillFromLast(); else $('#sLast').textContent = '';
+  const hit = exNames().find(x => x.toLowerCase() === n);
+  $('#sLast').textContent = hit ? `"${hit}" already exists, so it will be used.` : '';
 });
 
 $('#strengthForm').addEventListener('submit', async e => {
   e.preventDefault();
-  const exercise = canonName($('#sEx').value);
+  const picked = $('#sExSel').value;
+  const exercise = canonName(picked === '__new__' ? $('#sEx').value : picked);
   const kg = num($('#sKg').value);
   const sets = parseInt($('#sSets').value, 10);
   const reps = parseInt($('#sReps').value, 10) || null;
@@ -125,8 +138,9 @@ $('#strengthForm').addEventListener('submit', async e => {
   await dbAdd('strength', { date: $('#logDate').value, exercise, kg, sets, reps });
   await reload();
   $('#sEx').value = $('#sKg').value = $('#sSets').value = $('#sReps').value = '';
+  $('#sExSel').value = ''; $('#newExWrap').hidden = true;
   $('#sLast').textContent = '';
-  askPersist(); renderAll(); toast('Saved ✓'); $('#sEx').focus();
+  askPersist(); renderAll(); toast('Saved ✓'); $('#sExSel').focus();
 });
 
 $('#cardioForm').addEventListener('submit', async e => {
@@ -155,7 +169,7 @@ function openEdit(kind, id) {
   if (kind === 'strength') {
     f.innerHTML = `<h3>Edit set</h3>
       <label>Date <input name="date" type="date" required value="${r.date}"></label>
-      <label>Exercise <input name="exercise" required value="${esc(r.exercise)}"></label>
+      <label>Exercise <input name="exercise" list="exList" required value="${esc(r.exercise)}"></label>
       <div class="row3">
         <label>Kg <input name="kg" inputmode="decimal" required value="${r.kg}"></label>
         <label>Sets <input name="sets" type="number" min="1" required value="${r.sets}"></label>

@@ -29,9 +29,12 @@
 
       <form id="strengthForm" autocomplete="off">
         <label>Exercise
-          <input id="sEx" list="exList" required placeholder="e.g. Bench press" autocapitalize="sentences">
-          <datalist id="exList"></datalist>
+          <select id="sExSel" required></select>
         </label>
+        <label id="newExWrap" hidden>New exercise name
+          <input id="sEx" placeholder="e.g. Incline bench press" autocapitalize="sentences">
+        </label>
+        <datalist id="exList"></datalist>
         <div id="sLast" class="hint"></div>
         <div class="row3">
           <label>Kg <input id="sKg" type="text" inputmode="decimal" required placeholder="80"></label>
