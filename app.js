@@ -1,4 +1,5 @@
 'use strict';
+const APP_VERSION = 5;
 /* TrainLog – offline training log. Data lives in IndexedDB on the device. */
 
 const $ = (s, e = document) => e.querySelector(s);
@@ -222,32 +223,62 @@ function openTplList() {
     <button type="button" class="ghost" id="tFromDay">Save this day's exercises as template</button>
     <button type="button" class="ghost" id="tClose">Close</button>`;
   f.querySelectorAll('[data-t]').forEach(r => r.querySelector('button').onclick = () => openTplEdit(Number(r.dataset.t)));
-  $('#tNew').onclick = () => openTplEdit(null, '');
+  $('#tNew').onclick = () => openTplEdit(null, []);
   $('#tFromDay').onclick = () => {
     const d = $('#logDate').value || today(), seen = new Set(), names = [];
     S.strength.filter(e => e.date === d).sort((a, b) => a.id - b.id).forEach(e => { const k = e.exercise.toLowerCase(); if (!seen.has(k)) { seen.add(k); names.push(e.exercise); } });
     if (!names.length) return toast('Nothing logged on the selected date');
-    openTplEdit(null, names.join('\n'));
+    openTplEdit(null, names);
   };
   $('#tClose').onclick = () => $('#dlg').close();
   dlgShow();
 }
-function openTplEdit(id, lines) {
+function openTplEdit(id, names) {
   const t = id ? tplById(id) : null, f = $('#dlgForm');
-  const text = lines != null ? lines : (t ? t.exercises.join('\n') : '');
+  const items = (names != null ? names : (t ? t.exercises : [])).slice();
   f.innerHTML = `<h3>${t ? 'Edit template' : 'New template'}</h3>
-    <label>Name <input name="name" required value="${esc(t ? t.name : '')}" placeholder="e.g. Upper body"></label>
-    <label>Exercises (one per line, in order)
-      <textarea name="ex" rows="8">${esc(text)}</textarea></label>
-    <label>Add from your exercises
-      <select id="tAdd"><option value="">Choose…</option>${[...exNames()].sort((a, b) => a.localeCompare(b, 'nb')).map(n => `<option>${esc(n)}</option>`).join('')}</select></label>
+    <label>Template name <input name="name" required value="${esc(t ? t.name : '')}" placeholder="e.g. Upper body"></label>
+    <div class="sub" style="margin-top:4px">Exercises in this template</div>
+    <div id="tItems"></div>
+    <label>Add exercise
+      <select id="tAdd"><option value="">Choose from your exercises…</option>${[...exNames()].sort((a, b) => a.localeCompare(b, 'nb')).map(n => `<option>${esc(n)}</option>`).join('')}<option value="__new__">＋ New exercise…</option></select></label>
+    <div id="tNewWrap" hidden>
+      <input id="tNewName" placeholder="New exercise name" autocapitalize="sentences">
+      <button type="button" class="ghost" id="tNewBtn">Add to template</button>
+    </div>
     <button class="primary" type="submit">Save template</button>
     ${t ? '<button class="danger" type="button" id="tDel">Delete template</button>' : ''}
     <button class="ghost" type="button" id="tBack">Back</button>`;
-  $('#tAdd').onchange = e => {
-    const ta = f.querySelector('textarea'); if (!e.target.value) return;
-    ta.value = (ta.value.trim() ? ta.value.replace(/\s+$/, '') + '\n' : '') + e.target.value; e.target.value = '';
+  const draw = () => {
+    $('#tItems').innerHTML = items.length ? items.map((n, i) =>
+      `<div class="titem"><span>${i + 1}. ${esc(n)}</span><span>
+        <button type="button" data-a="up" data-i="${i}" ${i ? '' : 'disabled'}>↑</button>
+        <button type="button" data-a="dn" data-i="${i}" ${i < items.length - 1 ? '' : 'disabled'}>↓</button>
+        <button type="button" data-a="rm" data-i="${i}">✕</button></span></div>`).join('')
+      : '<p class="muted tiny">No exercises yet. Add as many as you like below.</p>';
   };
+  const add = raw => {
+    const n = canonName(raw); if (!n) return;
+    if (items.some(x => x.toLowerCase() === n.toLowerCase())) return toast('Already in the template');
+    items.push(n); draw();
+  };
+  draw();
+  $('#tItems').onclick = e => {
+    const b = e.target.closest('button[data-a]'); if (!b) return;
+    const i = Number(b.dataset.i), a = b.dataset.a;
+    if (a === 'rm') items.splice(i, 1);
+    else { const k = a === 'up' ? i - 1 : i + 1; [items[i], items[k]] = [items[k], items[i]]; }
+    draw();
+  };
+  $('#tAdd').onchange = e => {
+    const v = e.target.value;
+    if (v === '__new__') { $('#tNewWrap').hidden = false; $('#tNewName').focus(); return; }
+    if (v) add(v);
+    e.target.value = '';
+  };
+  const addNew = () => { const v = $('#tNewName').value; if (v.trim()) add(v); $('#tNewName').value = ''; $('#tNewWrap').hidden = true; $('#tAdd').value = ''; };
+  $('#tNewBtn').onclick = addNew;
+  $('#tNewName').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); addNew(); } };
   $('#tBack').onclick = openTplList;
   if (t) $('#tDel').onclick = async () => {
     if (!confirm('Delete this template? Your logged workouts are not affected.')) return;
@@ -255,11 +286,10 @@ function openTplEdit(id, lines) {
   };
   f.onsubmit = async e => {
     e.preventDefault();
-    const fd = Object.fromEntries(new FormData(f));
-    const seen = new Set(), exercises = [];
-    String(fd.ex).split(/\r?\n/).map(canonName).filter(Boolean).forEach(n => { if (!seen.has(n.toLowerCase())) { seen.add(n.toLowerCase()); exercises.push(n); } });
-    if (!exercises.length) return toast('Add at least one exercise');
-    const rec = { ...(t || {}), name: String(fd.name).trim(), exercises };
+    if ($('#tNewName').value.trim()) addNew();
+    const name = String(new FormData(f).get('name')).trim();
+    if (!items.length) return toast('Add at least one exercise');
+    const rec = { ...(t || {}), name, exercises: items.slice() };
     if (t) await dbPut('templates', rec); else await dbAdd('templates', rec);
     await reload(); renderAll(); toast('Template saved ✓'); openTplList();
   };
@@ -560,6 +590,7 @@ $('#wipeBtn').onclick = async () => {
 async function renderData() {
   const days = new Set([...S.strength, ...S.cardio].map(e => e.date)).size;
   $('#counts').textContent = `${S.strength.length} strength entries, ${S.cardio.length} cardio entries, ${days} training days.`;
+  $('#ver').textContent = `App version ${APP_VERSION}`;
   const lb = lsGet('lastBackup');
   $('#lastBackup').textContent = lb ? `Last backup export: ${new Date(lb).toLocaleDateString('en-GB')}` : 'You have not exported a backup yet. Do it now and then, in case you lose your phone.';
   let p = null; try { p = navigator.storage && navigator.storage.persisted ? await navigator.storage.persisted() : null; } catch { /* ignore */ }
